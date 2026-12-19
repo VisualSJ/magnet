@@ -1,5 +1,10 @@
 # Magnet
 
+[![CI](https://github.com/itharbors/magnet/actions/workflows/ci.yml/badge.svg)](https://github.com/itharbors/magnet/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](./LICENSE)
+
+[English](./README.md) · [简体中文](./README.zh-CN.md)
+
 Magnet is the host-agnostic plugin runtime used by Harbors-compatible Node.js applications. It
 validates plugin manifests, loads plugin entry points, manages lifecycle transitions, isolates
 plugin-owned storage, and exposes typed contracts for session and application hosts.
@@ -16,7 +21,17 @@ before `1.0.0`.
 
 ## Install
 
-The package is not published to npm yet. After a registry release becomes available:
+The package is not published to npm yet. Until the first registry release is cut, build and consume
+it from a local checkout or tarball (`npm pack`):
+
+```sh
+git clone https://github.com/itharbors/magnet.git
+cd magnet
+npm ci
+npm run build
+```
+
+After a registry release becomes available:
 
 ```sh
 npm install @itharbors/magnet
@@ -25,7 +40,9 @@ npm install @itharbors/magnet
 ## Plugin package contract
 
 A plugin is an ESM npm package whose `main` points to built JavaScript under `dist` and whose
-`ce-editor` field declares its runtime contract:
+`"ce-editor"` field declares its runtime contract (the `"ce-editor"` manifest key and
+`editor.plugin.define` global bridge are retained for backward compatibility with existing Harbors
+plugins):
 
 ```json
 {
@@ -47,7 +64,7 @@ A plugin is an ESM npm package whose `main` points to built JavaScript under `di
 }
 ```
 
-The entry module must define itself exactly once through the temporary definition bridge:
+The entry module must define itself exactly once through the definition bridge:
 
 ```js
 editor.plugin.define({
@@ -114,4 +131,4 @@ consumer project.
 
 ## License
 
-No open-source license has been granted yet. See the `UNLICENSED` package metadata.
+Licensed under the [Apache License 2.0](./LICENSE). See [NOTICE](./NOTICE) for attribution details.
