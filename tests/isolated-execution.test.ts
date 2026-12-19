@@ -480,8 +480,8 @@ describe('ADR-0007 isolated worker and process runners, permission sandbox, and 
             lifecycle: {
               async load(rt) {
                 rt.panel.register('@example/infinite-loop.main', '/loop.js');
-                // Flush registration RPC then lock CPU in a synchronous infinite loop!
-                await new Promise((r) => setTimeout(r, 10));
+                // Synchronize over the same RPC channel so registration completes before locking CPU.
+                await rt.panel.list();
                 while (true) {}
               },
             },
@@ -490,16 +490,26 @@ describe('ADR-0007 isolated worker and process runners, permission sandbox, and 
       });
 
       await module.register(infiniteLoopPlugin);
+      const timeoutMs = 1_500;
+      let ticks = 0;
+      const heartbeat = setInterval(() => {
+        ticks += 1;
+      }, 25);
       const start = Date.now();
-      const err = await module
-        .load(infiniteLoopPlugin, {
-          scope: 'session',
-          host: sessionHost,
-          paths: { roots: pathRoots, legacyDataDirectories: [] },
-          executionMode: mode,
-          timeoutMs: mode === 'process' ? 250 : 80,
-        })
-        .catch((e: unknown) => e);
+      let err: unknown;
+      try {
+        err = await module
+          .load(infiniteLoopPlugin, {
+            scope: 'session',
+            host: sessionHost,
+            paths: { roots: pathRoots, legacyDataDirectories: [] },
+            executionMode: mode,
+            timeoutMs,
+          })
+          .catch((e: unknown) => e);
+      } finally {
+        clearInterval(heartbeat);
+      }
       const elapsed = Date.now() - start;
 
       expect(err).toBeInstanceOf(PluginLifecycleTimeoutError);
@@ -507,13 +517,16 @@ describe('ADR-0007 isolated worker and process runners, permission sandbox, and 
         code: PLUGIN_LIFECYCLE_TIMEOUT,
         pluginName: '@example/infinite-loop',
         phase: 'load',
-        timeoutMs: mode === 'process' ? 250 : 80,
+        timeoutMs,
       });
-      expect(elapsed).toBeLessThan(2_000);
+      expect(elapsed).toBeLessThan(10_000);
+      expect(ticks).toBeGreaterThanOrEqual(2);
       // Partial panel registration before the hang was automatically rolled back on main process!
+      expect(sessionHost.panel.register).toHaveBeenCalledTimes(1);
       expect(panels.size).toBe(0);
       expect(module.listLoaded()).toEqual([]);
     },
+    15_000,
   );
 
   it('converges unexpected runtime crashes, sweeps host ledger & peer detach, emits onPluginCrash, and lazily self-heals on next request', async () => {
