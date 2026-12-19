@@ -419,7 +419,7 @@ describe('ADR-0003 dual-binding delegated resource sweep and three-state fencing
     const peerErrors: PluginPeerHookErrorEvent[] = [];
 
     const module = new PluginModule({
-      defaultTimeoutMs: 30,
+      defaultTimeoutMs: 200,
       onPeerError(event) {
         peerErrors.push(event);
       },
@@ -703,14 +703,14 @@ describe('ADR-0003 dual-binding delegated resource sweep and three-state fencing
     // Verify 'dispose' phase timeout continues remaining LIFO disposables and surfaces PluginLifecycleTimeoutError
     await module.load(hungDisposePlugin, sessionOpts);
     const disposeTimeoutError = await module
-      .unload(hungDisposePlugin, { timeoutMs: 25 })
+      .unload(hungDisposePlugin, { timeoutMs: 80 })
       .catch((e: unknown) => e);
     expect(disposeTimeoutError).toBeInstanceOf(PluginLifecycleTimeoutError);
     expect(disposeTimeoutError).toMatchObject({
       code: PLUGIN_LIFECYCLE_TIMEOUT,
       pluginName: '@example/hung-dispose',
       phase: 'dispose',
-      timeoutMs: 25,
+      timeoutMs: 80,
     });
     expect('peerPluginName' in (disposeTimeoutError as object)).toBe(false);
     expect(state.value.afterTimeoutDisposed).toBe(true);

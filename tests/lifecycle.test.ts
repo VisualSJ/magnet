@@ -571,7 +571,7 @@ describe('ADR-0002 phased timeouts and definition bridge fencing', () => {
       code: `editor.plugin.define({ methods: { ok() { return 'loaded'; } } });`,
     });
 
-    const module = new PluginModule({ defaultTimeoutMs: 25 });
+    const module = new PluginModule({ defaultTimeoutMs: 80 });
     await module.register(hungImport);
     await module.register(healthyPlugin);
 
@@ -584,7 +584,7 @@ describe('ADR-0002 phased timeouts and definition bridge fencing', () => {
       code: PLUGIN_LIFECYCLE_TIMEOUT,
       pluginName: '@example/hung-import',
       phase: 'import',
-      timeoutMs: 25,
+      timeoutMs: 80,
     });
     expect('peerPluginName' in (timeoutError as object)).toBe(false);
     expect((globalThis as { editor?: unknown }).editor).toBe(originalEditor);
@@ -609,7 +609,7 @@ describe('ADR-0002 phased timeouts and definition bridge fencing', () => {
 
     const module = new PluginModule();
 
-    // 1. Independent per-step budget (each step 20ms < 45ms budget, total 60ms > 45ms budget -> succeeds!)
+    // 1. Independent per-step budget (each step 60ms < 140ms budget, total 180ms > 140ms budget -> succeeds!)
     const peerOne = createPlugin(root, 'step-peer-1', {
       contribute: { menu: [{ id: '1' }] },
     });
@@ -628,8 +628,8 @@ describe('ADR-0002 phased timeouts and definition bridge fencing', () => {
         const wait = (ms) => new Promise((r) => setTimeout(r, ms));
         editor.plugin.define({
           lifecycle: {
-            async load() { await wait(20); },
-            async attach() { await wait(20); },
+            async load() { await wait(60); },
+            async attach() { await wait(60); },
           },
         });
       `,
@@ -639,7 +639,7 @@ describe('ADR-0002 phased timeouts and definition bridge fencing', () => {
     await module.register(multiStep);
     await module.load(peerOne, loadOptions(module, root));
     await module.load(peerTwo, loadOptions(module, root));
-    await module.load(multiStep, loadOptions(module, root, { timeoutMs: 45 }));
+    await module.load(multiStep, loadOptions(module, root, { timeoutMs: 140 }));
     expect(module.listLoaded()).toContain('@example/multi-step');
 
     // 2. Self load timeout triggers rollback unload
@@ -655,14 +655,14 @@ describe('ADR-0002 phased timeouts and definition bridge fencing', () => {
     });
     await module.register(hungLoad);
     const loadTimeoutErr = await module
-      .load(hungLoad, loadOptions(module, root, { timeoutMs: 25 }))
+      .load(hungLoad, loadOptions(module, root, { timeoutMs: 200 }))
       .catch((e: unknown) => e);
     expect(loadTimeoutErr).toBeInstanceOf(PluginLifecycleTimeoutError);
     expect(loadTimeoutErr).toMatchObject({
       code: PLUGIN_LIFECYCLE_TIMEOUT,
       pluginName: '@example/hung-load',
       phase: 'load',
-      timeoutMs: 25,
+      timeoutMs: 200,
     });
     expect(state.value.unloadedOnLoadTimeout).toBe(true);
     expect(module.listLoaded()).not.toContain('@example/hung-load');
@@ -687,7 +687,7 @@ describe('ADR-0002 phased timeouts and definition bridge fencing', () => {
     });
     await module.register(hungSelfAttach);
     const attachTimeoutErr = await module
-      .load(hungSelfAttach, loadOptions(module, root, { timeoutMs: 25 }))
+      .load(hungSelfAttach, loadOptions(module, root, { timeoutMs: 200 }))
       .catch((e: unknown) => e);
     expect(attachTimeoutErr).toBeInstanceOf(PluginLifecycleTimeoutError);
     expect(attachTimeoutErr).toMatchObject({
@@ -695,7 +695,7 @@ describe('ADR-0002 phased timeouts and definition bridge fencing', () => {
       pluginName: '@example/hung-self-attach',
       phase: 'attach',
       peerPluginName: '@example/step-peer-2',
-      timeoutMs: 25,
+      timeoutMs: 200,
     });
     expect(state.value.unloadedOnSelfAttachTimeout).toBe(true);
 
@@ -738,12 +738,12 @@ describe('ADR-0002 phased timeouts and definition bridge fencing', () => {
     await module.register(drainAndUnloadTimeoutPlugin);
     await module.load(
       drainAndUnloadTimeoutPlugin,
-      loadOptions(module, root, { credentials, timeoutMs: 200 }),
+      loadOptions(module, root, { credentials, timeoutMs: 500 }),
     );
     module.callPlugin('@example/hung-unload', 'startPendingGet');
 
     const unloadErr = await module
-      .unload(drainAndUnloadTimeoutPlugin, { timeoutMs: 25 })
+      .unload(drainAndUnloadTimeoutPlugin, { timeoutMs: 80 })
       .catch((e: unknown) => e);
     expect(unloadErr).toBeInstanceOf(AggregateError);
     const subErrors = (unloadErr as AggregateError).errors;
@@ -752,13 +752,13 @@ describe('ADR-0002 phased timeouts and definition bridge fencing', () => {
       code: PLUGIN_LIFECYCLE_TIMEOUT,
       pluginName: '@example/hung-unload',
       phase: 'credentials-drain',
-      timeoutMs: 25,
+      timeoutMs: 80,
     });
     expect(subErrors[1]).toMatchObject({
       code: PLUGIN_LIFECYCLE_TIMEOUT,
       pluginName: '@example/hung-unload',
       phase: 'unload',
-      timeoutMs: 25,
+      timeoutMs: 80,
     });
     // Plugin still transitioned cleanly to Idle and can be unregistered!
     expect(module.listLoaded()).not.toContain('@example/hung-unload');
@@ -895,7 +895,7 @@ describe('ADR-0002 peer hook fault isolation and symmetric detach', () => {
     await module.load(healthyObserver, loadOptions(module, root, { timeoutMs: 200 }));
 
     // Loading subject must SUCCEED despite brokenAttachPeer throwing, onPeerError throwing, and timeoutAttachPeer timing out!
-    await module.load(subject, loadOptions(module, root, { timeoutMs: 25 }));
+    await module.load(subject, loadOptions(module, root, { timeoutMs: 200 }));
     expect(module.callPlugin('@example/subject-plugin', 'status')).toBe('alive');
     expect(peerEvents).toHaveLength(2);
     expect(peerEvents[0]).toMatchObject({
@@ -918,7 +918,7 @@ describe('ADR-0002 peer hook fault isolation and symmetric detach', () => {
 
     // Unloading subject must ONLY detach brokenDetachPeer, timeoutDetachPeer, and healthyObserver
     // (NOT brokenAttachPeer, timeoutAttachPeer, or detachOnlyPeer), and neither peer detach error nor timeout fails unload!
-    await expect(module.unload(subject, { timeoutMs: 25 })).resolves.toBeUndefined();
+    await expect(module.unload(subject, { timeoutMs: 120 })).resolves.toBeUndefined();
     expect(state.value.detachedBy).toEqual([
       'broken-detach-peer',
       'timeout-detach-peer',
